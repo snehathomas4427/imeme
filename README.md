@@ -59,27 +59,26 @@ Adding a name to an asset list alone does not create a detector rule.
 
 ## How it works
 
+## How it works
+
+```text
 camera frame
      |
- 1.  MediaPipe    face: up to 1 face with 478 landmarks
-                        and 52 blendshape scores
-                  hands: up to 2 hands with 21 points each
+ 1.  MediaPipe    face: up to 1 face, 478 landmarks + 52 blendshapes
+                  hands: up to 2 hands, 21 points each
      |
- 2.  Measures     expression scores, hand positions,
-                  and palm movement between webcam frames
+ 2.  Measure      expression scores, hand positions, palm movement
      |
- 3.  Rules        fixed thresholds for each reaction;
-                  no neutral-face calibration
+ 3.  Rules        fixed cutoffs; no neutral-face calibration
      |
- 4.  Choose       choose_reaction() checks rules in priority order;
-                  first match wins
+ 4.  Choose       choose_reaction() checks rules in priority order
      |
- 5.  Stabilize    new reaction must persist for 0.15 seconds;
-                  wall gesture has its own movement timer and hold
+ 5.  Stabilize    new reaction persists 0.15 seconds before display
+                  wall: 0.3-second movement trigger, 2-second hold
      |
- 6.  Overlay      image scaled around the detected face;
-                  GIF frames selected by their display times
-     
+     Overlay      scaled around the face; GIF frames timed and looped
+```
+
 ## Tech stack
 
 | Tool | Role |
