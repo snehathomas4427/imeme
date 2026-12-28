@@ -255,27 +255,6 @@ def talking2wall(hand_result, frame, motion_state, now):
 
     return now < motion_state["active_until"]
         
-    # return (
-    #     motion_state["moving_since"] is not None and
-    #     now - motion_state["moving_since"] >= 0.4
-    # )
-            
-    if motion_state["previous"] is not None:
-        dx0 = math.dist(hand0 - motion_state["previous"]["left"])
-        dx1 = math.dist(hand1 - motion_state["previous"]["right"])
-        
-        motion_state["previous"]["left"] = hand0
-        motion_state["previous"]["right"] = hand1
-        if dx0 > (1, 1) and dx1 > (1,1):
-            if abs(now - motion_state["moving_since"]) > 1:
-                motion_state["moving_since"] = now
-                return True
-    else:
-        motion_state["previous"]["left"] = hand0
-        motion_state["previous"]["right"] = hand1
-        motion_state["moving_since"] = now
-    return False
-
 def load_asset(pose):
     pass
 
