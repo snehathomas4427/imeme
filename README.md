@@ -15,12 +15,10 @@ From the project directory, create a virtual environment and install the depende
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install numpy opencv-python mediapipe Pillow
+python -m pip install -r requirements.txt
 ```
 
-If you use `requirements.txt` instead, then run `python -m pip install -r requirements.txt`.
-
-Place the MediaPipe Face Landmarker and Hand Landmarker model files at `models/face_landmarker.task` and `models/hand_landmarker.task`. Place the meme files in `assets/` with the filenames listed below. The script reads these paths relative to the directory where you run it.
+To add your own memes, place the meme files in `assets/` folder. The script reads these paths relative to the directory where you run it.
 
 On macOS, allow your terminal or editor camera access under **System Settings → Privacy & Security → Camera** if prompted.
 
@@ -36,14 +34,12 @@ The script opens camera `0`. Press **q** while the preview window is focused to 
 
 | Reaction | What to do | Asset |
 | --- | --- | --- |
-| `gasp` | Open your mouth so `jawOpen` reaches `0.45`. | `gasp.jpeg` |
+| `gasp` | Jaw drop | `gasp.jpeg` |
 | `time_out` | Put your physical left hand across the top of a T and your right hand vertically beneath it. | `time_out.jpeg` |
-| `smirk` | Make a one-sided smile: `mouthSmileLeft` reaches `0.65` while `mouthSmileRight` stays below `0.6`. | `smirk.jpg` |
-| `hamsmirk` | Combine a smile (`mouthSmileLeft` at least `0.45`) with `eyeLookOutLeft` above `0.80`. | `hamster_smirk.jpg` |
-| `crashout` | Open your mouth (`jawOpen` at least `0.35`) and bring both palms near opposite cheeks. | `crashout.jpg` |
-| `wall` | Gesture with two visible hands. Sustained palm movement triggers the GIF, which stays active briefly after your hands leave the frame. | `talking_to_wall.gif` |
-
-If multiple rules match, `choose_reaction()` checks them in this order: `wall`, `crashout`, `hamsmirk`, `smirk`, `time_out`, `gasp`. The current cutoffs are hand-tuned values in the code, not a personal calibration.
+| `smirk` | Make a one-sided smile with the right side of your mouth. | `smirk.jpg` |
+| `hamsmirk` | Combine a right-sided smirk with eyes looking out to the right. | `hamster_smirk.jpg` |
+| `crashout` | Open your mouth and bring both palms on opposite cheeks holding a finger-gun gesture with both hands. | `crashout.jpg` |
+| `wall` | Gesture with two visible hands like you are explaining something. | `talking_to_wall.gif` |
 
 ## Making it yours
 
@@ -63,14 +59,27 @@ Adding a name to an asset list alone does not create a detector rule.
 
 ## How it works
 
-1. **Capture:** OpenCV reads webcam frames and mirrors them with `cv.flip`. It converts BGR to RGB before creating a MediaPipe `Image`.
-2. **Track:** Face Landmarker and Hand Landmarker process each camera frame in `VIDEO` mode using a monotonic timestamp. The face model supplies landmarks and blendshape scores; the hand model supplies landmarks and handedness labels.
-3. **Measure:** The rules look up expression scores and turn normalized landmark coordinates into pixel positions when comparing geometry. The time-out rule checks hand orientation; the crashout rule checks palms near cheeks; the wall rule compares palm centers between webcam frames.
-4. **Choose:** `choose_reaction()` returns the first matching reaction. A candidate must persist for about `0.15` seconds before the displayed reaction changes.
-5. **Draw:** The selected asset is resized around the detected face. For the GIF, elapsed time since the reaction began selects a frame according to the GIF's frame durations. The animation loops while displayed.
-
-The current wall rule needs two labeled hands and movement of more than five pixels in at least one palm between consecutive frames. About `0.3` seconds of qualifying movement starts a two-second hold. This rule is sensitive to camera frame rate and momentary pauses, so its thresholds may need tuning.
-
+camera frame
+     |
+ 1.  MediaPipe    face: up to 1 face with 478 landmarks
+                        and 52 blendshape scores
+                  hands: up to 2 hands with 21 points each
+     |
+ 2.  Measures     expression scores, hand positions,
+                  and palm movement between webcam frames
+     |
+ 3.  Rules        fixed thresholds for each reaction;
+                  no neutral-face calibration
+     |
+ 4.  Choose       choose_reaction() checks rules in priority order;
+                  first match wins
+     |
+ 5.  Stabilize    new reaction must persist for 0.15 seconds;
+                  wall gesture has its own movement timer and hold
+     |
+ 6.  Overlay      image scaled around the detected face;
+                  GIF frames selected by their display times
+     
 ## Tech stack
 
 | Tool | Role |
@@ -88,15 +97,5 @@ imeme.py                     camera loop, detectors, reaction rules, and drawing
 models/face_landmarker.task  Face Landmarker model file
 models/hand_landmarker.task  Hand Landmarker model file
 assets/                      JPEG/JPG memes and talking_to_wall.gif
-requirements.txt             optional dependency list; include Pillow for GIFs
+requirements.txt             optional dependency list
 ```
-
-## Current limits
-
-- This is a preview window, not a virtual camera for meeting apps.
-- The crashout rule checks hand positions near the face; it does not recognize finger-gun shapes.
-- Image placement requires a detected face. If the face is lost, a triggered reaction may not be drawn.
-- The current overlay copies image color channels into a rectangle; transparent GIF regions are not alpha blended with the camera frame.
-- The wall movement rule can reset during slow or still frames, even during an intentional gesture.
-
-Inspired by the idea of [itsgiving](https://github.com/gazijarin/itsgiving); the rules and implementation described here are for this project.
