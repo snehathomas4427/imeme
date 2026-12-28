@@ -3,9 +3,7 @@ import cv2 as cv
 import mediapipe as mp
 import time
 import math
-
-POSES = ["time_out", "heart", "cover_nose", "crashing_out", "dance", "nose_closed", "flirty", "hand_up",
-         "tongue_out", "gasp", "disgusted", "talking_to_wall", "suspicious"]
+from PIL import Image, ImageSequence
 
 def get_scores(result):
     """Return one expression score for the first face, or None."""
@@ -129,6 +127,9 @@ def choose_reaction(measurements):
     left_smile = measurements["left_smile"]
     hameyes = measurements["ham_eyes"]
     crash_out = measurements["crash_out"]
+    wall = measurements["wall"]
+    if wall and jaw_score < 0.4:
+        return "wall"
     if crash_out:
         return "crashout"
     if hameyes is not None and smirk_detected is not None and hameyes > .80 and smirk_detected >= 0.45:
@@ -208,6 +209,75 @@ def draw_stats(frame, face_result, hand_result, reaction, measurements):
 
     return frame
 
+def talking2wall(hand_result, frame, motion_state, now):
+    if len(hand_result.hand_landmarks) != 2: # did media pipe find two hands?
+        motion_state["previous"] = {}
+        motion_state["moving_since"] = None
+        return now < motion_state["active_until"]
+    
+    height, width = frame.shape[:2]
+    def palm_center(hand):
+        # wrist and four finger base points approximate the palm area
+        indices = (0, 5, 9, 13, 17)
+        x = sum(hand[i].x * width for i in indices) / len(indices) #avg x position of hand 
+        y = sum(hand[i].y * height for i in indices) / len(indices) #avg y position of hand 
+        return (x, y)
+    
+    current = {}
+    for index, labels in enumerate(hand_result.handedness):
+        if labels:
+            label = labels[0].category_name
+            current[label] = palm_center(hand_result.hand_landmarks[index])
+    
+    if len(current) != 2: # did i store 2 hands in current?
+        motion_state["previous"] = {}
+        motion_state["moving_since"] = None
+        return now < motion_state["active_until"]
+    
+    previous = motion_state["previous"]
+    motion_state["previous"] = current
+    
+    if not previous or current.keys() != previous.keys():
+        motion_state["moving_since"] = None
+        return now < motion_state["active_until"]
+    
+    dlef = math.dist(previous["Left"], current["Left"])
+    dri = math.dist(previous["Right"], current["Right"])
+    
+    if dlef > 5 or dri > 5:
+        if motion_state["moving_since"] is None:
+            motion_state["moving_since"] = now
+    else:
+        motion_state["moving_since"] = None
+    
+    if ( motion_state["moving_since"] is not None and now - motion_state["moving_since"] >= 0.3):
+        motion_state["active_until"] = now + 1.0
+
+    return now < motion_state["active_until"]
+        
+    # return (
+    #     motion_state["moving_since"] is not None and
+    #     now - motion_state["moving_since"] >= 0.4
+    # )
+            
+    if motion_state["previous"] is not None:
+        dx0 = math.dist(hand0 - motion_state["previous"]["left"])
+        dx1 = math.dist(hand1 - motion_state["previous"]["right"])
+        
+        motion_state["previous"]["left"] = hand0
+        motion_state["previous"]["right"] = hand1
+        if dx0 > (1, 1) and dx1 > (1,1):
+            if abs(now - motion_state["moving_since"]) > 1:
+                motion_state["moving_since"] = now
+                return True
+    else:
+        motion_state["previous"]["left"] = hand0
+        motion_state["previous"]["right"] = hand1
+        motion_state["moving_since"] = now
+    return False
+
+def load_asset(pose):
+    pass
 
 def main():
     cap = cv.VideoCapture(0)
@@ -235,20 +305,42 @@ def main():
             "smirk": "smirk.jpg",
             "hamsmirk": "hamster_smirk.jpg",
             "crashout": "crashout.jpg",
+            "wall": "talking_to_wall.gif"
         }
         images = {}
+        animations = {}
         for reaction_name, filename in image_files.items():
-            image = cv.imread(f"assets/{filename}", cv.IMREAD_UNCHANGED)
-            if image is None:
-                print(f"Could not load assets/{filename}")
-                return
-            images[reaction_name] = image
+            name, ext = image_files[reaction_name].split('.')
+            if ext == "gif":
+                frames, durations = [], [] # for gifs
+                with Image.open(f"assets/{filename}") as im:
+                    for f in ImageSequence.Iterator(im):
+                        frames.append(cv.cvtColor(np.array(f.convert("RGBA")), cv.COLOR_RGBA2BGRA))
+                        durations.append(max(20, int(f.info.get("duration", 100))))
+                animations[reaction_name] = {
+                    "frames": frames,
+                    "durations": durations,
+                }
+            else:    
+                image = cv.imread(f"assets/{filename}", cv.IMREAD_UNCHANGED)
+                if image is None:
+                    print(f"Could not load assets/{filename}")
+                    return
+                images[reaction_name] = image
         with mp.tasks.vision.FaceLandmarker.create_from_options(face_options) as face_landmarker:
             with mp.tasks.vision.HandLandmarker.create_from_options(hand_options) as hand_landmarker:
                 # for stability check
                 showing = None
                 candidate = None
                 candidate_since = time.monotonic()
+                shown_since = time.monotonic()
+                motion_state = {
+                    "previous": {},
+                    "moving_since": None,
+                    "active_until": 0.0,
+                }
+                for i in motion_state["previous"]:
+                    print(i)
                 # ok les get into it
                 while True:
                     ret, frame = cap.read()
@@ -258,7 +350,9 @@ def main():
 
                     mirrored = cv.flip(frame, 1)
                     rgb = cv.cvtColor(mirrored, cv.COLOR_BGR2RGB)
-                    mp_image = mp.Image(
+                    
+                    
+                    mp_image = mp.Image( # creates a mediaPipe image from ur rgb frame so u can pass it to a landmarker
                         image_format=mp.ImageFormat.SRGB,
                         data=rgb,
                     )
@@ -272,25 +366,39 @@ def main():
                     )
 
                     scores = get_scores(face_result)
+                    now = time.monotonic()
                     measurements = {
                         "jaw": scores.get("jawOpen"),
                         "time_out": is_time_out(hand_result, mirrored),
                         "smirk": scores.get("mouthSmileLeft"),
                         "left_smile": scores.get("mouthSmileRight"),
                         "ham_eyes": scores.get("eyeLookOutLeft"),
+                        "wall": talking2wall(hand_result, mirrored, motion_state, now)
                     }
                     measurements["crash_out"] = crashout(face_result, hand_result, measurements["jaw"], mirrored)
                     
                     # rest of stability check
                     raw_reaction = choose_reaction(measurements)
-                    now = time.monotonic()
+                    
                     if raw_reaction != candidate:
                         candidate = raw_reaction
                         candidate_since = now
                     if candidate != showing and now - candidate_since >= 0.15:
                         showing = candidate
-
+                        shown_since = now
                     reaction = showing
+                    
+                    if reaction in animations:
+                        animation = animations[reaction]
+                        elapsed_ms = int((now - shown_since) * 1000)
+                        position_ms = elapsed_ms % sum(animation["durations"])
+                        
+                        for gif_frame, duration in zip(animation["frames"], animation["durations"]):
+                            if position_ms < duration:
+                                images[reaction] = gif_frame
+                                break
+                            position_ms -= duration
+                                        
                     preview = draw_reaction(mirrored, reaction, images, face_result)
                     preview = draw_stats(preview, face_result, hand_result, reaction, measurements)
 
