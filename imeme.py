@@ -6,7 +6,7 @@ import math
 from PIL import Image, ImageSequence
 
 def get_scores(result):
-    """Return one expression score for the first face, or None."""
+    """Return one expression score for the first face or None."""
     if not result.face_blendshapes:
         return {}
     return {category.category_name: category.score for category in result.face_blendshapes[0]}
