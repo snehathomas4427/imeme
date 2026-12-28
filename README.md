@@ -18,7 +18,7 @@ source .venv/bin/activate
 python -m pip install numpy opencv-python mediapipe Pillow
 ```
 
-If you use `requirements.txt` instead, make sure it includes `Pillow` as well as `numpy`, `opencv-python`, and `mediapipe`, then run `python -m pip install -r requirements.txt`.
+If you use `requirements.txt` instead, then run `python -m pip install -r requirements.txt`.
 
 Place the MediaPipe Face Landmarker and Hand Landmarker model files at `models/face_landmarker.task` and `models/hand_landmarker.task`. Place the meme files in `assets/` with the filenames listed below. The script reads these paths relative to the directory where you run it.
 
